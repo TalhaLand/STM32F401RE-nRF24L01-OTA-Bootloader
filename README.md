@@ -11,6 +11,14 @@
 
 Proje STM32CubeIDE ve STM32 HAL ile geliştirildi. nRF24L01 sürücüsü hazır kütüphane kullanılmadan sıfırdan yazıldı.
 
+### Öne çıkanlar
+
+- **Kendi bootloader'ım:** ST'nin fabrika bootloader'ı yerine sıfırdan yazıldı. Flash bölümlemesi ve uygulamaya atlama (MSP ile reset vektörünü okuyarak) dahil.
+- **Kendi nRF24L01 sürücüm:** SPI üzerinden register seviyesinde yazıldı, hazır kütüphane kullanılmadı.
+- **Kendi kablosuz aktarım protokolüm:** Sıra numaralı paketler, ACK, zaman aşımı, tekrar gönderme ve iptal mekanizması.
+- **Güvenli güncelleme:** Donanım CRC ile iki aşamalı doğrulama. Aktarım kesilse de elektrik gitse de kart çalışan bir uygulamayla açılıyor.
+- **Gerçek donanımda test edildi:** İki kart arasında 32 KB yazılım yaklaşık 39 saniyede aktarıldı. Elektrik kesme testleri yapıldı.
+
 ### Nasıl çalışır?
 
 - **A kartı (verici)** yeni yazılımı kendi flash'ındaki depo bölgesinde tutar. Kullanıcı butonuna basılınca bu yazılımı nRF24L01 üzerinden B kartına gönderir.
@@ -26,6 +34,15 @@ Proje STM32CubeIDE ve STM32 HAL ile geliştirildi. nRF24L01 sürücüsü hazır 
 │ TX uygulama  │                          │ RX uygulama  │
 └──────────────┘                          └──────────────┘
 ```
+
+### Tasarım kararları
+
+- **Kablolu çözümden kablosuza:** İlk planda A kartı, B kartının reset pinini GPIO ile sürüp onu UART üzerinden güncelleyecekti. Sahada kartlar arasında kablo olmayacağını düşünerek tamamen kablosuz bir yapıya geçtim. Bu durumda B kartının güncelleme moduna girmesi de kablosuz olmalıydı.
+- **Güncellemeyi bootloader değil uygulama alıyor:** B kartı her zaman kendi uygulamasını çalıştırıyor ve güncellemeyi arka planda dinliyor. Böylece güncelleme başlatmak için karta fiziksel olarak dokunmak (butona basmak, resetlemek) gerekmiyor.
+- **Önce depoya, sonra uygulamaya:** Gelen veri doğrudan çalışan uygulamanın üstüne yazılmıyor. Önce ayrı bir depo bölgesine alınıp CRC ile doğrulanıyor. Böylece yarım kalan bir aktarım kartı bozamıyor.
+- **Etikete ayrı sektör:** Flash yalnızca sektör sektör silinebildiği için "güncelleme hazır" etiketini ayrı bir sektöre koydum. Bunun için B kartının bootloader'ını 32 KB'tan 16 KB'a küçülttüm.
+- **ACK payload yerine rol değiştirme:** nRF24L01'in ACK payload özelliği yerine iki kartın TX/RX rollerini değiştirdiği dur-bekle yapısını seçtim. Cevap paketinde beklenen sıra numarası gidiyor. Böylece kayıp ve tekrar eden paketler kolayca ayırt ediliyor.
+- **Adım adım geliştirme:** Sistemi tek seferde değil aşama aşama kurdum. Önce 0–99 numaralı paketleri gönderip UART'tan izledim. Sonra sırasıyla flash'a yazma, CRC kontrolü, etiket, bootloader'da kopyalama ve elektrik kesme testleri geldi.
 
 ### Flash haritası (STM32F401RE, 512 KB)
 
@@ -130,6 +147,14 @@ Bütün projeler `ortak/` klasörüne göreli yolla (`../ortak`) bağlı. O yüz
 
 ![A kartının seri terminal çıktısı](images/terminal.png)
 
+### Geliştirilebilecekler
+
+- **Daha hızlı aktarım:** nRF24L01 bir pakette 32 bayta kadar veri taşıyabiliyor, şu an 16 bayt kullanılıyor. Paket boyutunu büyütmek aktarım süresini kısaltır.
+- **Kesme ile çalışma:** IRQ pini bağlı ama sürücü şu an durum yazmacını sürekli okuyor. Bunun yerine EXTI kesmesi kullanılabilir.
+- **Değişken yazılım boyutu:** Şu an her seferinde 32 KB'ın tamamı gönderiliyor. Yalnızca yazılımın gerçek boyutu gönderilebilir.
+- **Sürüm kontrolü:** Aynı sürümün tekrar yüklenmesini engellemek için etikete sürüm numarası eklenebilir.
+- **Güvenlik:** Yazılımın gerçekten A kartından geldiğini doğrulamak için imza ya da şifreleme eklenebilir.
+
 ---
 
 <a name="en"></a>
@@ -138,6 +163,14 @@ Bütün projeler `ortak/` klasörüne göreli yolla (`../ortak`) bağlı. O yüz
 Wireless (over-the-air) firmware update between two STM32F401RE boards using nRF24L01 radio modules. The two boards share no wires: the receiver board is updated without being touched. Even if the transfer is interrupted or the data gets corrupted, the receiver is never left without a working application.
 
 Built with STM32CubeIDE and the STM32 HAL. The nRF24L01 driver was written from scratch without a third-party library.
+
+### Highlights
+
+- **Custom bootloader:** Written from scratch instead of using ST's factory bootloader, including flash partitioning and the jump to the application (loading the MSP and reset vector).
+- **Custom nRF24L01 driver:** Register-level driver over SPI, no third-party library.
+- **Custom wireless transfer protocol:** Sequence-numbered packets, ACKs, timeouts, retransmission and abort handling.
+- **Safe update:** Two-stage verification with the hardware CRC unit. The board always boots into a working application, even if the transfer is interrupted or power is lost.
+- **Tested on real hardware:** A 32 KB image is transferred between two boards in about 39 seconds. Power-cut tests were performed.
 
 ### How it works
 
@@ -154,6 +187,15 @@ Built with STM32CubeIDE and the STM32 HAL. The nRF24L01 driver was written from 
 │ TX app       │                          │ RX app       │
 └──────────────┘                          └──────────────┘
 ```
+
+### Design decisions
+
+- **From wired to wireless:** In the first plan, Board A would drive Board B's reset pin through a GPIO and update it over UART. Since the boards would have no cables between them in the field, I moved to a fully wireless design. This meant Board B also had to enter update mode wirelessly.
+- **The application receives the update, not the bootloader:** Board B always runs its own application and listens for updates in the background. Starting an update never requires touching the board (pressing a button or resetting it).
+- **Staging first, then the application:** Incoming data is never written over the running application. It is first stored in a separate staging area and verified with CRC, so an incomplete transfer cannot brick the board.
+- **A separate sector for the flag:** Flash can only be erased sector by sector, so the "update ready" flag lives in its own sector. To make room for it, I shrank Board B's bootloader from 32 KB to 16 KB.
+- **Role switching instead of ACK payloads:** Instead of the nRF24L01 ACK payload feature, I chose a stop-and-wait scheme where the boards swap TX/RX roles. The reply carries the next expected sequence number, which makes lost and duplicate packets easy to tell apart.
+- **Step-by-step development:** I built the system in stages rather than all at once. First I sent packets 0–99 and watched them over UART. Then came flash writing, the CRC check, the flag, the copy in the bootloader and finally the power-cut tests.
 
 ### Flash layout (STM32F401RE, 512 KB)
 
@@ -257,3 +299,11 @@ All projects link to `ortak/` through a relative path (`../ortak`), so do not ch
 - The terminal output below shows two updates. In the second one the transfer was aborted at packet 783. Pressing the button again restarted the transfer, which then completed with a successful CRC check.
 
 ![Serial terminal output of Board A](images/terminal.png)
+
+### Possible improvements
+
+- **Faster transfer:** The nRF24L01 can carry up to 32 bytes per packet, and only 16 are used now. Larger packets would shorten the transfer time.
+- **Interrupt-driven operation:** The IRQ pin is wired, but the driver currently polls the status register. An EXTI interrupt could be used instead.
+- **Variable image size:** The full 32 KB is sent every time. Only the actual size of the firmware could be sent.
+- **Version check:** A version number in the flag would prevent reinstalling the same firmware.
+- **Security:** A signature or encryption could prove that the firmware really comes from Board A.
